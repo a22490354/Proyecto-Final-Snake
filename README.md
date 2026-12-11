@@ -29,12 +29,8 @@ En lugar de jugarse con el teclado, la serpiente se controla con **dos botones f
 
 | Nombre | Número de control | Contribución |
 
-| Hernandez Garcia Martin | 22490354 | [Contribución] |
-| [Integrante 2] | [Número de control] | [Contribución] |
-| [Integrante 3] | [Número de control] | [Contribución] |
-
-> Cada integrante sube su propia entrega con este mismo repositorio.
-
+| Hernandez Garcia Martin | 22490354 |
+| Torres Medrano Joahan | 24490044 |
 
 ## Hardware y conexiones
 
@@ -79,9 +75,7 @@ En lugar de jugarse con el teclado, la serpiente se controla con **dos botones f
 ## Imágenes de la ejecución
 
 **Juego en ejecución:**
-
-**Game over y récord:**
-
+<img width="1497" height="771" alt="image" src="https://github.com/user-attachments/assets/bb717560-7581-4f17-8e8f-c9d4e9d228fd" />
 
 **Circuito en la protoboard:**
 
@@ -99,6 +93,9 @@ https://drive.google.com/drive/folders/1ahMzNnKbG7KsiI0cSkjAnPGvUoevztt5?usp=sha
 ### Ensamblador — `pc/main.asm`
 
 ```asm
+
+
+option casemap:none
 
 EXTERN GetStdHandle:PROC, SetConsoleCursorPosition:PROC, SetConsoleCursorInfo:PROC
 EXTERN WriteConsoleA:PROC, Sleep:PROC, GetTickCount:PROC, ExitProcess:PROC
@@ -141,7 +138,7 @@ bodyX    db 1024 dup(0)         ; buffer circular con el cuerpo
 bodyY    db 1024 dup(0)
 headI    dd 0
 tailI    dd 0
-dir      dd 1                   ; 0 arriba, 1 derecha, 2 abajo, 3 izquierda
+dir      dd 1                   ; direccion de inicio
 score    dd 0
 hiScore  dd 0
 seed     dd 0
@@ -157,18 +154,19 @@ nBytes   dd 0
 numBuf   db 5 dup('0')
          ALIGN 8
 dcb      db 28 dup(0)
-timeouts dd 0FFFFFFFFh, 0, 0, 0, 50 ; ReadFile regresa de inmediato
+timeouts dd 0FFFFFFFFh, 0, 0, 0, 50 ; ReadFile 
 cursor   dd 1, 0                    ; cursor invisible
 
 wallLine db ROWW dup('#')
 wallLine_len EQU ROWW
 midLine  db '#', W dup(' '), '#'
+msgClear db 60 dup(' ')
+msgClear_len EQU 60
 DEFSTR msgScore,    "Puntaje:        Record: "
-DEFSTR msgGameOver, "GAME OVER - presiona ESC o cierra la ventana"
+DEFSTR msgGameOver, "GAME OVER - presiona un boton para jugar / ESC para salir"
 DEFSTR msgNoArd,    "No se encontro el Arduino - revisa szPort en main.asm"
 
 .code
-; =============================================================================
 main PROC
     sub  rsp, 28h
     mov  ecx, -11                       ; STD_OUTPUT_HANDLE
@@ -182,12 +180,12 @@ main PROC
     call LoadScore
     call OpenSerial
     test eax, eax
-    jnz  iniciar
+    jnz  new_game
     PRINTAT 0, 0, msgNoArd
     jmp  salir
 
-iniciar:
-    call InitGame                       ; una sola partida por ejecucion
+new_game:
+    call InitGame
 game_loop:
     mov  ecx, 1Bh                       ; ESC
     call GetAsyncKeyState
@@ -222,13 +220,23 @@ fin_juego:
     call DrawScore
 sin_record:
     PRINTAT 0, H+3, msgGameOver
-esperar:                                ; ya no se puede volver a jugar:
-    mov  ecx, 50                        ; solo esperar a que el usuario
-    call Sleep                          ; presione ESC o cierre la ventana
+    mov  ecx, 800                       ; pausa y descartar botones viejos
+    call Sleep
+vaciar:
+    call SerialRead
+    test eax, eax
+    jnz  vaciar
+esperar:
+    mov  ecx, 50
+    call Sleep
     mov  ecx, 1Bh
     call GetAsyncKeyState
     test ax, 8000h
-    jz   esperar
+    jnz  salir
+    call SerialRead
+    test eax, eax                       ; cualquier boton = otra partida
+    jnz  new_game
+    jmp  esperar
 
 salir:
     mov  cl, 'P'                        ; apagar LED
@@ -240,7 +248,7 @@ salir:
     call ExitProcess
 main ENDP
 
-; ---- Consola ----------------------------------------------------------------
+; ---- Consola 
 GotoXY PROC                             ; ECX = x, EDX = y
     sub  rsp, 28h
     shl  edx, 16                        ; COORD = (y << 16) | x
@@ -319,7 +327,7 @@ DrawScore PROC
     ret
 DrawScore ENDP
 
-; ---- Puerto serial ----------------------------------------------------------
+; ---- Puerto serial
 OpenSerial PROC                         ; EAX = 1 conectado, 0 error
     push rbx
     sub  rsp, 40h                       ; 8 + 8 + 40h = 50h (7 argumentos)
@@ -405,7 +413,7 @@ sr_done:
     ret
 SerialRead ENDP
 
-; ---- Archivo de record (5 digitos) ------------------------------------------
+; ---- Archivo de record (5 digitos)
 LoadScore PROC
     sub  rsp, 38h
     lea  rcx, szFile
@@ -472,7 +480,7 @@ sv_done:
     ret
 SaveScore ENDP
 
-; ---- Juego ------------------------------------------------------------------
+; ---- Juego 
 Rand PROC                               ; ECX = n -> EAX en [0, n)
     mov  eax, seed
     imul eax, eax, 1103515245
@@ -515,10 +523,21 @@ SpawnFood ENDP
 InitGame PROC
     push rbx
     sub  rsp, 20h
-    mov  headI, 2                       ; el grid ya empieza en ceros
+    lea  rdx, grid                      ; limpiar el grid
+    mov  ecx, GRIDSZ
+ig_clr:
+    mov  byte ptr [rdx+rcx-1], 0
+    loop ig_clr
+    mov  headI, 2
+    mov  tailI, 0
+    mov  dir, 1
+    mov  score, 0
+    mov  gameOver, 0
+
     PRINTAT 0, 0, msgScore              ; tablero
     PRINTAT 0, 1, wallLine
     PRINTAT 0, H+2, wallLine
+    PRINTAT 0, H+3, msgClear
     mov  ebx, 2
 ig_row:
     xor  ecx, ecx
@@ -643,6 +662,7 @@ sg_done:
 StepGame ENDP
 
 END
+
 ```
 
 </details>
@@ -653,34 +673,16 @@ END
 <summary>Ver el código completo</summary>
 
 ```cpp
-/*
- * Proyecto Integrador Final - Lenguajes de Interfaz
- * Proyecto 4A: Snake con Control Fisico  -  Codigo del Arduino Uno
- *
- * Conexiones:
- *   Boton IZQUIERDA : pin 2  <-> GND   (pull-up interna activada)
- *   Boton DERECHA   : pin 3  <-> GND   (pull-up interna activada)
- *   LED             : pin 13 (LED integrado) o LED externo + resistencia 220 ohm
- *
- * Protocolo serial (9600 baudios):
- *   Arduino -> PC : 'L' boton izquierdo, 'R' boton derecho, 'K' respuesta al handshake
- *   PC -> Arduino : 'H' handshake, 'P' jugando (LED apagado),
- *                   'C' comio (parpadeo corto), 'G' game over (LED encendido fijo)
- *
- * Lectura de botones por polling con antirrebote por software (millis).
- * El LED se controla con ensamblador inline (instrucciones SBI/CBI sobre PORTB).
- */
 
 const uint8_t PIN_IZQ = 2;
-const uint8_t PIN_DER = 3;
-const unsigned long REBOTE_MS = 30;   // tiempo de antirrebote
-const unsigned long PARPADEO_MS = 120; // duracion del parpadeo al comer
+const uint8_t PIN_DER = 4;
+const unsigned long REBOTE_MS = 30;   
+const unsigned long PARPADEO_MS = 120; 
 
-// Estado de cada boton para detectar el flanco de bajada (cuando se presiona)
 struct Boton {
   uint8_t pin;
   char comando;
-  uint8_t estadoEstable;   // HIGH = suelto, LOW = presionado
+  uint8_t estadoEstable;   // 1 = suelto, 0 = presionado
   uint8_t ultimaLectura;
   unsigned long tCambio;
 };
@@ -690,7 +692,7 @@ Boton botones[2] = {
   { PIN_DER, 'R', HIGH, HIGH, 0 }
 };
 
-void revisarBoton(Boton &b);   // prototipo explicito (el IDE a veces lo pone antes del struct)
+void revisarBoton(Boton &b);   
 
 bool gameOver = false;
 unsigned long finParpadeo = 0;
@@ -722,7 +724,7 @@ void revisarBoton(Boton &b) {
   // Si lleva estable mas de REBOTE_MS y es distinta al estado anterior
   if ((ahora - b.tCambio) > REBOTE_MS && lectura != b.estadoEstable) {
     b.estadoEstable = lectura;
-    if (b.estadoEstable == LOW) {     // flanco de bajada = se presiono
+    if (b.estadoEstable == LOW) {     
       Serial.write(b.comando);
     }
   }
@@ -763,6 +765,7 @@ void loop() {
     finParpadeo = 0;
   }
 }
+
 ```
 
 </details>
