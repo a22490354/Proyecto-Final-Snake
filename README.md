@@ -89,12 +89,13 @@ https://drive.google.com/drive/folders/1ahMzNnKbG7KsiI0cSkjAnPGvUoevztt5?usp=sha
 ---
 
 ## Código
-
+   
 ### Ensamblador — `pc/main.asm`
 
+<details>
+<summary>Ver el código completo</summary>
+
 ```asm
-
-
 option casemap:none
 
 EXTERN GetStdHandle:PROC, SetConsoleCursorPosition:PROC, SetConsoleCursorInfo:PROC
